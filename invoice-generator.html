@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ledger — Invoice Generator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+/* ============ TOKENS ============ */
+:root{
+  --ink-900:#0B0E17;
+  --ink-800:#16213E;
+  --ink-700:#1F2D52;
+  --ink-600:#2C3D6B;
+  --paper-50:#FAF7F0;
+  --paper-100:#F2EDE2;
+  --paper-200:#E7DFD0;
+  --emerald-500:#0F8B5F;
+  --emerald-400:#1AA873;
+  --emerald-300:#3CC795;
+  --rust-500:#B5503C;
+  --amber-500:#C78B2A;
+
+  --bg:var(--paper-50);
+  --bg-elevated:#FFFFFF;
+  --bg-sunken:var(--paper-100);
+  --border:var(--paper-200);
+  --text-primary:var(--ink-800);
+  --text-secondary:#5C6378;
+  --text-tertiary:#9B9486;
+  --accent:var(--emerald-500);
+  --accent-strong:var(--emerald-400);
+  --danger:var(--rust-500);
+  --warn:var(--amber-500);
+  --shadow-sm:0 1px 2px rgba(22,33,62,0.06);
+  --shadow-md:0 4px 16px rgba(22,33,62,0.08);
+  --shadow-lg:0 16px 48px rgba(22,33,62,0.14);
+  --paper-texture-opacity:0.035;
+}
+
+[data-theme="dark"]{
+  --bg:var(--ink-900);
+  --bg-elevated:#141B2E;
+  --bg-sunken:#0E1322;
+  --border:#27314D;
+  --text-primary:#EDEAE0;
+  --text-secondary:#9099B8;
+  --text-tertiary:#5C6688;
+  --accent:var(--emerald-400);
+  --accent-strong:var(--emerald-300);
+  --shadow-sm:0 1px 2px rgba(0,0,0,0.3);
+  --shadow-md:0 4px 20px rgba(0,0,0,0.4);
+  --shadow-lg:0 20px 60px rgba(0,0,0,0.55);
+  --paper-texture-opacity:0.06;
+}
+
+*{box-sizing:border-box;margin:0;padding:0;}
+html{-webkit-font-smoothing:antialiased;}
+body{
+  font-family:'Space Grotesk',sans-serif;
+  background:var(--bg);
+  color:var(--text-primary);
+  min-height:100vh;
+  transition:background 0.4s ease, color 0.4s ease;
+  position:relative;
+  overflow-x:hidden;
+}
+body::before{
+  content:"";
+  position:fixed;inset:0;
+  pointer-events:none;
+  opacity:var(--paper-texture-opacity);
+  background-image:
+    radial-gradient(circle at 20% 30%, var(--text-primary) 0.5px, transparent 0.5px),
+    radial-gradient(circle at 60% 70%, var(--text-primary) 0.5px, transparent 0.5px);
+  background-size:3px 3px, 7px 7px;
+  z-index:0;
+  transition:opacity 0.4s ease;
+}
+.mono{font-family:'JetBrains Mono',monospace;}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit;}
+input,textarea,select{font-family:inherit;color:inherit;background:none;border:none;outline:none;}
+::selection{background:var(--accent);color:white;}
+
+/* ============ SCROLLBAR ============ */
+::-webkit-scrollbar{width:10px;height:10px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:6px;}
+::-webkit-scrollbar-thumb:hover{background:var(--text-tertiary);}
+
+/* ============ LAYOUT ============ */
+.app{position:relative;z-index:1;min-height:100vh;display:flex;flex-direction:column;}
+
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:18px 28px;
+  border-bottom:1px solid var(--border);
+  background:var(--bg-elevated);
+  position:sticky;top:0;z-index:50;
+  transition:background 0.4s ease, border-color 0.4s ease;
+}
+.brand{display:flex;align-items:center;gap:10px;}
+.brand-mark{
+  width:34px;height:34px;border-radius:8px;
+  background:var(--accent);
+  display:flex;align-items:center;justify-content:center;
+  color:white;font-weight:700;font-size:15px;
+  font-family:'JetBrains Mono',monospace;
+  box-shadow:var(--shadow-sm);
+  flex-shrink:0;
+}
+.brand-name{font-weight:700;font-size:18px;letter-spacing:-0.01em;}
+.brand-sub{font-size:11px;color:var(--text-tertiary);font-family:'JetBrains Mono',monospace;letter-spacing:0.04em;text-transform:uppercase;margin-top:1px;}
+
+.topbar-actions{display:flex;align-items:center;gap:10px;}
+
+.icon-btn{
+  width:38px;height:38px;border-radius:10px;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--bg-sunken);
+  border:1px solid var(--border);
+  color:var(--text-secondary);
+  transition:all 0.2s ease;
+  position:relative;
+}
+.icon-btn:hover{
+  background:var(--bg-elevated);
+  color:var(--accent);
+  border-color:var(--accent);
+  transform:translateY(-1px);
+}
+.icon-btn:active{transform:translateY(0) scale(0.95);}
+.icon-btn svg{width:18px;height:18px;}
+
+.btn{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:10px 18px;
+  border-radius:10px;
+  font-size:13.5px;font-weight:600;
+  transition:all 0.2s cubic-bezier(0.4,0,0.2,1);
+  white-space:nowrap;
+  border:1px solid transparent;
+}
+.btn svg{width:16px;height:16px;flex-shrink:0;}
+.btn-primary{
+  background:var(--accent);
+  color:#fff;
+  box-shadow:var(--shadow-sm);
+}
+.btn-primary:hover{background:var(--accent-strong);transform:translateY(-1px);box-shadow:var(--shadow-md);}
+.btn-primary:active{transform:translateY(0);}
+.btn-ghost{
+  background:var(--bg-sunken);
+  color:var(--text-primary);
+  border-color:var(--border);
+}
+.btn-ghost:hover{border-color:var(--accent);color:var(--accent);}
+.btn-danger-ghost{
+  background:transparent;color:var(--text-tertiary);
+}
+.btn-danger-ghost:hover{color:var(--danger);}
+
+.main{
+  display:grid;
+  grid-template-columns:minmax(380px, 1fr) minmax(420px, 1.1fr);
+  gap:0;
+  flex:1;
+  align-items:start;
+}
+@media (max-width: 980px){
+  .main{grid-template-columns:1fr;}
+}
+
+/* ============ EDITOR PANE ============ */
+.editor{
+  padding:32px;
+  max-width:680px;
+  margin:0 auto;
+  width:100%;
+}
+.section{
+  background:var(--bg-elevated);
+  border:1px solid var(--border);
+  border-radius:16px;
+  padding:24px;
+  margin-bottom:20px;
+  box-shadow:var(--shadow-sm);
+  animation:rise 0.5s cubic-bezier(0.16,1,0.3,1) backwards;
+  transition:border-color 0.3s ease, background 0.4s ease;
+}
+.section:hover{border-color:var(--text-tertiary);}
+.section:nth-of-type(1){animation-delay:0.02s;}
+.section:nth-of-type(2){animation-delay:0.08s;}
+.section:nth-of-type(3){animation-delay:0.14s;}
+.section:nth-of-type(4){animation-delay:0.2s;}
+.section:nth-of-type(5){animation-delay:0.26s;}
+
+@keyframes rise{
+  from{opacity:0;transform:translateY(14px);}
+  to{opacity:1;transform:translateY(0);}
+}
+
+.section-title{
+  font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;
+  color:var(--text-tertiary);
+  margin-bottom:16px;
+  display:flex;align-items:center;gap:8px;
+}
+.section-title .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);}
+
+.row{display:flex;gap:14px;margin-bottom:14px;}
+.row:last-child{margin-bottom:0;}
+.field{flex:1;display:flex;flex-direction:column;gap:6px;}
+.field label{font-size:11.5px;font-weight:600;color:var(--text-secondary);}
+.field input,.field textarea{
+  padding:10px 12px;
+  border-radius:9px;
+  background:var(--bg-sunken);
+  border:1px solid var(--border);
+  font-size:14px;
+  transition:all 0.18s ease;
+  width:100%;
+}
+.field textarea{resize:vertical;min-height:64px;line-height:1.5;font-family:inherit;}
+.field input:focus,.field textarea:focus{
+  border-color:var(--accent);
+  background:var(--bg-elevated);
+  box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.field input::placeholder,.field textarea::placeholder{color:var(--text-tertiary);}
+
+.logo-upload{
+  display:flex;align-items:center;gap:14px;
+  padding:12px;
+  border:1.5px dashed var(--border);
+  border-radius:12px;
+  cursor:pointer;
+  transition:all 0.2s ease;
+}
+.logo-upload:hover{border-color:var(--accent);background:var(--bg-sunken);}
+.logo-preview{
+  width:52px;height:52px;border-radius:10px;
+  background:var(--bg-sunken);
+  display:flex;align-items:center;justify-content:center;
+  overflow:hidden;flex-shrink:0;border:1px solid var(--border);
+}
+.logo-preview img{width:100%;height:100%;object-fit:contain;}
+.logo-upload-text{font-size:13px;color:var(--text-secondary);}
+.logo-upload-text strong{color:var(--accent);font-weight:600;}
+
+/* Line items */
+.items-table-head{
+  display:grid;
+  grid-template-columns:1fr 70px 100px 100px 34px;
+  gap:8px;
+  padding:0 10px 8px;
+  font-size:10.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;
+  color:var(--text-tertiary);
+}
+.line-item{
+  display:grid;
+  grid-template-columns:1fr 70px 100px 100px 34px;
+  gap:8px;
+  align-items:center;
+  padding:8px 10px;
+  border-radius:10px;
+  margin-bottom:4px;
+  animation:slideIn 0.35s cubic-bezier(0.16,1,0.3,1) backwards;
+  transition:background 0.2s ease;
+}
+.line-item:hover{background:var(--bg-sunken);}
+@keyframes slideIn{
+  from{opacity:0;transform:translateX(-12px);}
+  to{opacity:1;transform:translateX(0);}
+}
+.line-item input{
+  padding:8px 9px;font-size:13.5px;
+  background:var(--bg-sunken);
+  border:1px solid transparent;
+  border-radius:7px;
+}
+.line-item input:focus{border-color:var(--accent);background:var(--bg-elevated);}
+.line-item .amt{
+  font-family:'JetBrains Mono',monospace;
+  font-weight:600;
+  text-align:right;
+  padding-right:6px;
+  font-size:13.5px;
+}
+.remove-line{
+  width:26px;height:26px;border-radius:7px;
+  display:flex;align-items:center;justify-content:center;
+  color:var(--text-tertiary);
+  transition:all 0.15s ease;
+}
+.remove-line:hover{background:color-mix(in srgb, var(--danger) 12%, transparent);color:var(--danger);}
+.remove-line svg{width:14px;height:14px;}
+
+.add-line-btn{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  width:100%;
+  padding:11px;
+  margin-top:8px;
+  border-radius:10px;
+  border:1.5px dashed var(--border);
+  color:var(--text-secondary);
+  font-size:13px;font-weight:600;
+  transition:all 0.2s ease;
+}
+.add-line-btn:hover{border-color:var(--accent);color:var(--accent);background:var(--bg-sunken);}
+.add-line-btn svg{width:15px;height:15px;}
+
+/* Notes / terms / extras toggles */
+.toggle-row{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:10px 0;
+  border-bottom:1px solid var(--border);
+}
+.toggle-row:last-child{border-bottom:none;}
+.toggle-label{font-size:13.5px;font-weight:500;display:flex;align-items:center;gap:8px;}
+.switch{
+  width:42px;height:24px;border-radius:99px;
+  background:var(--border);
+  position:relative;
+  transition:background 0.25s ease;
+  flex-shrink:0;
+}
+.switch.on{background:var(--accent);}
+.switch::after{
+  content:"";
+  position:absolute;top:3px;left:3px;
+  width:18px;height:18px;border-radius:50%;
+  background:#fff;
+  box-shadow:0 1px 3px rgba(0,0,0,0.25);
+  transition:transform 0.25s cubic-bezier(0.4,0,0.2,1);
+}
+.switch.on::after{transform:translateX(18px);}
+
+.select-pill{
+  display:flex;gap:6px;flex-wrap:wrap;
+}
+.pill{
+  padding:7px 13px;
+  border-radius:99px;
+  background:var(--bg-sunken);
+  border:1px solid var(--border);
+  font-size:12.5px;font-weight:600;
+  color:var(--text-secondary);
+  transition:all 0.18s ease;
+}
+.pill.active{
+  background:var(--accent);
+  border-color:var(--accent);
+  color:#fff;
+}
+.pill:hover:not(.active){border-color:var(--accent);color:var(--accent);}
+
+.discount-tax-row{display:flex;gap:14px;align-items:flex-end;}
+.unit-input-wrap{position:relative;}
+.unit-input-wrap input{padding-right:34px;}
+.unit-suffix{
+  position:absolute;right:11px;top:50%;transform:translateY(-50%);
+  font-size:12px;color:var(--text-tertiary);font-weight:600;pointer-events:none;
+}
+
+/* ============ PREVIEW PANE ============ */
+.preview-pane{
+  background:var(--bg-sunken);
+  padding:32px;
+  min-height:100vh;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  position:relative;
+  border-left:1px solid var(--border);
+}
+.preview-controls{
+  display:flex;align-items:center;justify-content:space-between;
+  width:100%;max-width:640px;
+  margin-bottom:18px;
+}
+.preview-label{font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-tertiary);}
+.zoom-controls{display:flex;align-items:center;gap:4px;background:var(--bg-elevated);border:1px solid var(--border);border-radius:10px;padding:4px;}
+.zoom-controls button{width:28px;height:28px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:var(--text-secondary);font-size:14px;font-weight:700;transition:all 0.15s ease;}
+.zoom-controls button:hover{background:var(--bg-sunken);color:var(--accent);}
+.zoom-pct{font-size:11.5px;font-family:'JetBrains Mono',monospace;color:var(--text-tertiary);min-width:38px;text-align:center;}
+
+.invoice-sheet-wrap{
+  width:100%;max-width:640px;
+  transition:transform 0.25s ease;
+  transform-origin:top center;
+}
+.invoice-sheet{
+  background:#FFFFFF;
+  color:#1A1F2E;
+  border-radius:4px;
+  box-shadow:var(--shadow-lg);
+  padding:48px 44px;
+  font-family:'Space Grotesk',sans-serif;
+  position:relative;
+  overflow:hidden;
+  min-height:780px;
+}
+.invoice-sheet::before{
+  content:"";
+  position:absolute;top:0;left:0;right:0;height:5px;
+  background:linear-gradient(90deg, var(--accent), var(--accent-strong));
+}
+.inv-head{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:36px;}
+.inv-logo-area{display:flex;align-items:center;gap:12px;}
+.inv-logo-img{width:48px;height:48px;object-fit:contain;border-radius:8px;}
+.inv-biz-name{font-size:19px;font-weight:700;letter-spacing:-0.01em;color:#1A1F2E;}
+.inv-biz-detail{font-size:11.5px;color:#787566;line-height:1.6;margin-top:2px;white-space:pre-line;}
+.inv-doc-type{text-align:right;}
+.inv-doc-type h1{font-size:26px;font-weight:700;letter-spacing:-0.02em;color:#1A1F2E;font-family:'JetBrains Mono',monospace;}
+.inv-doc-num{font-size:12px;color:#9B9486;margin-top:3px;font-family:'JetBrains Mono',monospace;}
+
+.inv-status{
+  display:inline-block;
+  margin-top:8px;
+  padding:3px 11px;
+  border-radius:99px;
+  font-size:10px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;
+}
+.status-unpaid{background:#FBE9E3;color:#B5503C;}
+.status-paid{background:#DFF3E8;color:#0F8B5F;}
+.status-draft{background:#EDEAE0;color:#787566;}
+.status-overdue{background:#FBE3E3;color:#C23A3A;}
+
+.inv-meta-grid{
+  display:grid;grid-template-columns:1fr 1fr 1fr;
+  gap:18px;
+  padding:18px 0;
+  border-top:1px solid #ECE7DA;
+  border-bottom:1px solid #ECE7DA;
+  margin-bottom:28px;
+}
+.inv-meta-block .label{font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#9B9486;margin-bottom:5px;}
+.inv-meta-block .value{font-size:13px;font-weight:600;color:#1A1F2E;line-height:1.5;white-space:pre-line;}
+.inv-meta-block .value.mono-val{font-family:'JetBrains Mono',monospace;}
+
+.inv-table{width:100%;border-collapse:collapse;margin-bottom:24px;}
+.inv-table thead th{
+  text-align:left;
+  font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;
+  color:#9B9486;
+  padding:0 0 10px;
+  border-bottom:1.5px solid #1A1F2E;
+}
+.inv-table thead th.num{text-align:right;}
+.inv-table tbody td{
+  padding:12px 0;
+  font-size:13.5px;
+  border-bottom:1px solid #F0EBDE;
+  vertical-align:top;
+}
+.inv-table tbody td.num{text-align:right;font-family:'JetBrains Mono',monospace;font-weight:500;}
+.inv-table tbody tr:last-child td{border-bottom:none;}
+.item-name{font-weight:600;color:#1A1F2E;}
+.item-desc{font-size:12px;color:#9B9486;margin-top:2px;}
+
+.inv-totals{
+  margin-left:auto;
+  width:280px;
+  display:flex;flex-direction:column;gap:9px;
+}
+.inv-totals-row{display:flex;justify-content:space-between;font-size:13px;color:#5C6378;}
+.inv-totals-row .val{font-family:'JetBrains Mono',monospace;font-weight:500;color:#1A1F2E;}
+.inv-totals-row.grand{
+  padding-top:12px;margin-top:4px;
+  border-top:2px solid #1A1F2E;
+  font-size:17px;font-weight:700;color:#1A1F2E;
+}
+.inv-totals-row.grand .val{font-size:19px;color:var(--accent);transition:transform 0.3s cubic-bezier(0.34,1.56,0.64,1);}
+.inv-totals-row.grand .val.stamp{transform:scale(1.12);}
+
+.inv-footer-block{margin-top:32px;padding-top:20px;border-top:1px solid #ECE7DA;}
+.inv-footer-block .label{font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#9B9486;margin-bottom:6px;}
+.inv-footer-block .text{font-size:12.5px;color:#5C6378;line-height:1.6;white-space:pre-line;}
+.inv-footer-block + .inv-footer-block{margin-top:16px;padding-top:16px;}
+
+.inv-thankyou{
+  text-align:center;margin-top:36px;
+  font-size:11px;letter-spacing:0.1em;text-transform:uppercase;
+  color:#C7C2B2;font-weight:600;
+}
+
+.paid-stamp{
+  position:absolute;
+  top:140px;right:60px;
+  width:130px;height:130px;
+  border:4px solid #0F8B5F;
+  border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  transform:rotate(-18deg);
+  color:#0F8B5F;
+  font-family:'JetBrains Mono',monospace;
+  font-weight:700;font-size:22px;letter-spacing:0.05em;
+  opacity:0.85;
+  pointer-events:none;
+  animation:stampIn 0.4s cubic-bezier(0.34,1.56,0.64,1) backwards;
+}
+@keyframes stampIn{
+  from{opacity:0;transform:rotate(-18deg) scale(1.8);}
+  to{opacity:0.85;transform:rotate(-18deg) scale(1);}
+}
+
+/* ============ TOAST ============ */
+.toast-wrap{position:fixed;bottom:24px;right:24px;display:flex;flex-direction:column;gap:10px;z-index:9999;}
+.toast{
+  display:flex;align-items:center;gap:10px;
+  padding:13px 18px;
+  background:var(--ink-800);
+  color:#fff;
+  border-radius:11px;
+  font-size:13.5px;font-weight:500;
+  box-shadow:var(--shadow-lg);
+  animation:toastIn 0.35s cubic-bezier(0.16,1,0.3,1);
+  max-width:320px;
+}
+[data-theme="dark"] .toast{background:#22304F;}
+.toast.success{border-left:3px solid var(--accent-strong);}
+.toast.error{border-left:3px solid var(--rust-500);}
+.toast svg{width:16px;height:16px;flex-shrink:0;}
+@keyframes toastIn{
+  from{opacity:0;transform:translateY(16px) scale(0.95);}
+  to{opacity:1;transform:translateY(0) scale(1);}
+}
+.toast.out{animation:toastOut 0.3s ease forwards;}
+@keyframes toastOut{to{opacity:0;transform:translateX(40px);}}
+
+/* ============ MODAL ============ */
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(11,14,23,0.55);
+  display:flex;align-items:center;justify-content:center;
+  z-index:1000;opacity:0;pointer-events:none;
+  transition:opacity 0.25s ease;
+  backdrop-filter:blur(3px);
+}
+.modal-overlay.open{opacity:1;pointer-events:auto;}
+.modal{
+  background:var(--bg-elevated);
+  border-radius:18px;
+  padding:28px;
+  width:420px;max-width:90vw;
+  box-shadow:var(--shadow-lg);
+  transform:translateY(20px) scale(0.96);
+  transition:transform 0.3s cubic-bezier(0.16,1,0.3,1);
+  border:1px solid var(--border);
+}
+.modal-overlay.open .modal{transform:translateY(0) scale(1);}
+.modal h3{font-size:17px;font-weight:700;margin-bottom:6px;}
+.modal p{font-size:13.5px;color:var(--text-secondary);margin-bottom:20px;line-height:1.5;}
+.modal-actions{display:flex;gap:10px;justify-content:flex-end;}
+
+/* ============ TEMPLATE PICKER ============ */
+.template-grid{display:flex;gap:10px;margin-top:4px;}
+.template-card{
+  flex:1;
+  border:2px solid var(--border);
+  border-radius:11px;
+  padding:10px;
+  cursor:pointer;
+  transition:all 0.2s ease;
+  text-align:center;
+}
+.template-card.active{border-color:var(--accent);background:var(--bg-sunken);}
+.template-card:hover{border-color:var(--accent);}
+.template-swatch{height:36px;border-radius:6px;margin-bottom:8px;}
+.template-card .tname{font-size:11.5px;font-weight:600;}
+
+/* ============ CURRENCY DROPDOWN ============ */
+.curr-select-wrap{position:relative;}
+.curr-select{
+  padding:10px 30px 10px 12px;
+  border-radius:9px;background:var(--bg-sunken);border:1px solid var(--border);
+  font-size:14px;width:100%;appearance:none;cursor:pointer;
+}
+.curr-select-wrap::after{
+  content:"";position:absolute;right:12px;top:50%;
+  width:7px;height:7px;border-right:1.5px solid var(--text-tertiary);border-bottom:1.5px solid var(--text-tertiary);
+  transform:translateY(-65%) rotate(45deg);pointer-events:none;
+}
+
+/* loading shimmer for PDF export */
+.exporting{position:relative;pointer-events:none;}
+.exporting::after{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(100deg, transparent 30%, rgba(255,255,255,0.4) 50%, transparent 70%);
+  background-size:200% 100%;
+  animation:shimmer 1.1s ease infinite;
+}
+@keyframes shimmer{from{background-position:200% 0;}to{background-position:-200% 0;}}
+
+/* empty state */
+.empty-items{
+  text-align:center;padding:24px 10px;color:var(--text-tertiary);font-size:13px;
+}
+
+/* footer credit */
+.app-footer{
+  text-align:center;padding:18px;font-size:11.5px;color:var(--text-tertiary);
+}
+.app-footer span{color:var(--accent);font-weight:600;}
+
+/* responsive */
+@media (max-width:980px){
+  .preview-pane{border-left:none;border-top:1px solid var(--border);}
+  .editor{padding:24px 18px;}
+}
+@media (max-width:560px){
+  .topbar{padding:14px 16px;}
+  .brand-name{font-size:15px;}
+  .row{flex-direction:column;gap:10px;}
+  .items-table-head{display:none;}
+  .line-item{grid-template-columns:1fr;gap:6px;background:var(--bg-sunken);padding:12px;border-radius:10px;margin-bottom:8px;}
+  .line-item .amt{text-align:left;padding-right:0;}
+  .inv-sheet{padding:28px 20px;}
+  .inv-meta-grid{grid-template-columns:1fr;gap:12px;}
+}
+
+@media (prefers-reduced-motion: reduce){
+  *{animation-duration:0.001s !important; transition-duration:0.001s !important;}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-mark">L</div>
+      <div>
+        <div class="brand-name">Ledger</div>
+        <div class="brand-sub">Invoice Generator</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="resetBtn" title="Start new invoice">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 4v4h4"/></svg>
+      </button>
+      <button class="icon-btn" id="saveBtn" title="Save invoice draft (local)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
+      </button>
+      <button class="icon-btn" id="themeToggle" title="Toggle light / dark mode">
+        <svg id="themeIconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+      </button>
+      <button class="btn btn-ghost" id="printBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        Print
+      </button>
+      <button class="btn btn-primary" id="downloadBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download PDF
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN -->
+  <div class="main">
+
+    <!-- EDITOR -->
+    <div class="editor">
+
+      <!-- TEMPLATE / STATUS -->
+      <div class="section">
+        <div class="section-title"><span class="dot"></span>Style &amp; status</div>
+        <div class="field" style="margin-bottom:14px;">
+          <label>Accent template</label>
+          <div class="template-grid">
+            <div class="template-card active" data-accent="emerald" data-color="#0F8B5F">
+              <div class="template-swatch" style="background:#0F8B5F;"></div>
+              <div class="tname">Emerald</div>
+            </div>
+            <div class="template-card" data-accent="ink" data-color="#16213E">
+              <div class="template-swatch" style="background:#16213E;"></div>
+              <div class="tname">Ink</div>
+            </div>
+            <div class="template-card" data-accent="rust" data-color="#B5503C">
+              <div class="template-swatch" style="background:#B5503C;"></div>
+              <div class="tname">Rust</div>
+            </div>
+            <div class="template-card" data-accent="amber" data-color="#C78B2A">
+              <div class="template-swatch" style="background:#C78B2A;"></div>
+              <div class="tname">Amber</div>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label>Invoice status</label>
+          <div class="select-pill" id="statusPills">
+            <button class="pill active" data-status="unpaid">Unpaid</button>
+            <button class="pill" data-status="paid">Paid</button>
+            <button class="pill" data-status="draft">Draft</button>
+            <button class="pill" data-status="overdue">Overdue</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- BUSINESS INFO -->
+      <div class="section">
+        <div class="section-title"><span class="dot"></span>Your business</div>
+        <label class="logo-upload" for="logoInput" id="logoUploadWrap">
+          <div class="logo-preview" id="logoPreview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          </div>
+          <div class="logo-upload-text"><strong>Upload logo</strong> — PNG, JPG or SVG</div>
+          <input type="file" id="logoInput" accept="image/*" style="display:none;">
+        </label>
+        <div class="row" style="margin-top:14px;">
+          <div class="field">
+            <label>Business name</label>
+            <input type="text" id="bizName" placeholder="Acme Studio" value="Acme Studio">
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label>Address &amp; contact</label>
+            <textarea id="bizDetail" placeholder="123 Market Street, Suite 400&#10;San Francisco, CA 94103&#10;hello@acmestudio.com">123 Market Street, Suite 400
+San Francisco, CA 94103
+hello@acmestudio.com</textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- CLIENT INFO -->
+      <div class="section">
+        <div class="section-title"><span class="dot"></span>Bill to</div>
+        <div class="row">
+          <div class="field">
+            <label>Client name</label>
+            <input type="text" id="clientName" placeholder="Nova Retail Inc." value="Nova Retail Inc.">
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label>Client address &amp; contact</label>
+            <textarea id="clientDetail" placeholder="88 Harbor Lane&#10;Austin, TX 73301&#10;billing@novaretail.com">88 Harbor Lane
+Austin, TX 73301
+billing@novaretail.com</textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- INVOICE META -->
+      <div class="section">
+        <div class="section-title"><span class="dot"></span>Invoice details</div>
+        <div class="row">
+          <div class="field">
+            <label>Invoice number</label>
+            <input type="text" id="invNumber" class="mono" value="INV-2026-0143">
+          </div>
+          <div class="field">
+            <label>Currency</label>
+            <div class="curr-select-wrap">
+              <select id="currency" class="curr-select">
+                <option value="$">USD — $</option>
+                <option value="€">EUR — €</option>
+                <option value="£">GBP — £</option>
+                <option value="₨">PKR — ₨</option>
+                <option value="₹">INR — ₹</option>
+                <option value="¥">JPY — ¥</option>
+                <option value="C$">CAD — C$</option>
+                <option value="A$">AUD — A$</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label>Issue date</label>
+            <input type="date" id="issueDate">
+          </div>
+          <div class="field">
+            <label>Due date</label>
+            <input type="date" id="dueDate">
+          </div>
+        </div>
+      </div>
+
+      <!-- LINE ITEMS -->
+      <div class="section">
+        <div class="section-title"><span class="dot"></span>Line items</div>
+        <div class="items-table-head">
+          <span>Description</span><span>Qty</span><span>Rate</span><span style="text-align:right;">Amount</span><span></span>
+        </div>
+        <div id="lineItemsContainer"></div>
+        <button class="add-line-btn" id="addLineBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Add line item
+        </button>
+      </div>
+
+      <!-- DISCOUNT / TAX -->
+      <div class="section">
+        <div class="section-title"><span class="dot"></span>Discount &amp; tax</div>
+        <div class="discount-tax-row">
+          <div class="field">
+            <label>Discount</label>
+            <div class="unit-input-wrap">
+              <input type="number" id="discountInput" value="0" min="0" step="0.01">
+              <span class="unit-suffix" id="discountSuffix">%</span>
+            </div>
+          </div>
+          <div class="field" style="max-width:110px;">
+            <label>Type</label>
+            <div class="select-pill">
+              <button class="pill active" data-disctype="pct">%</button>
+              <button class="pill" data-disctype="flat">Flat</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Tax rate</label>
+            <div class="unit-input-wrap">
+              <input type="number" id="taxInput" value="8.5" min="0" step="0.01">
+              <span class="unit-suffix">%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- NOTES / TERMS -->
+      <div class="section">
+        <div class="section-title"><span class="dot"></span>Notes &amp; options</div>
+        <div class="toggle-row">
+          <span class="toggle-label">Show payment terms</span>
+          <div class="switch on" data-toggle="termsToggle"></div>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label">Show notes</span>
+          <div class="switch on" data-toggle="notesToggle"></div>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label">Show "thank you" footer</span>
+          <div class="switch on" data-toggle="thanksToggle"></div>
+        </div>
+        <div style="margin-top:16px;display:flex;flex-direction:column;gap:14px;" id="extrasFields">
+          <div class="field">
+            <label>Payment terms</label>
+            <textarea id="termsText">Payment due within 14 days of invoice date. Late payments may incur a 1.5% monthly fee.</textarea>
+          </div>
+          <div class="field">
+            <label>Notes</label>
+            <textarea id="notesText">Thank you for the opportunity to work together on this project.</textarea>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- PREVIEW -->
+    <div class="preview-pane">
+      <div class="preview-controls">
+        <span class="preview-label">Live preview</span>
+        <div class="zoom-controls">
+          <button id="zoomOut">−</button>
+          <span class="zoom-pct" id="zoomPct">100%</span>
+          <button id="zoomIn">+</button>
+        </div>
+      </div>
+      <div class="invoice-sheet-wrap" id="sheetWrap">
+        <div class="invoice-sheet" id="invoiceSheet">
+          <div class="inv-head">
+            <div class="inv-logo-area">
+              <img id="invLogoImg" class="inv-logo-img" style="display:none;">
+              <div>
+                <div class="inv-biz-name" id="invBizName">Acme Studio</div>
+                <div class="inv-biz-detail" id="invBizDetail"></div>
+              </div>
+            </div>
+            <div class="inv-doc-type">
+              <h1>INVOICE</h1>
+              <div class="inv-doc-num" id="invNumDisplay"></div>
+              <div id="invStatusBadge"></div>
+            </div>
+          </div>
+
+          <div class="inv-meta-grid">
+            <div class="inv-meta-block">
+              <div class="label">Bill to</div>
+              <div class="value" id="invClientName">Nova Retail Inc.</div>
+              <div class="value" id="invClientDetail" style="font-weight:400;font-size:12px;color:#787566;margin-top:3px;"></div>
+            </div>
+            <div class="inv-meta-block">
+              <div class="label">Issue date</div>
+              <div class="value mono-val" id="invIssueDate">—</div>
+            </div>
+            <div class="inv-meta-block">
+              <div class="label">Due date</div>
+              <div class="value mono-val" id="invDueDate">—</div>
+            </div>
+          </div>
+
+          <table class="inv-table">
+            <thead>
+              <tr><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr>
+            </thead>
+            <tbody id="invTableBody"></tbody>
+          </table>
+
+          <div class="inv-totals" id="invTotals"></div>
+
+          <div id="invExtras"></div>
+
+          <div class="inv-thankyou" id="invThanks">Thank you for your business</div>
+
+          <div class="paid-stamp" id="paidStamp" style="display:none;">PAID</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="app-footer">Built with <span>Ledger</span> — your data stays in this browser tab.</div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<div class="modal-overlay" id="resetModal">
+  <div class="modal">
+    <h3>Start a new invoice?</h3>
+    <p>This clears every field on the form. This can't be undone.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="cancelReset">Cancel</button>
+      <button class="btn btn-primary" style="background:var(--danger);" id="confirmReset">Clear everything</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ===================== STATE ===================== */
+  let state = {
+    accent: 'emerald',
+    accentHex: '#0F8B5F',
+    status: 'unpaid',
+    discType: 'pct',
+    logoData: null,
+    items: [],
+    zoom: 100
+  };
+  let itemIdCounter = 0;
+
+  const accentMap = {
+    emerald: {light:'#0F8B5F', strong:'#1AA873'},
+    ink:     {light:'#16213E', strong:'#2C3D6B'},
+    rust:    {light:'#B5503C', strong:'#C96A52'},
+    amber:   {light:'#C78B2A', strong:'#D9A23F'}
+  };
+
+  /* ===================== UTIL ===================== */
+  function $(sel){return document.querySelector(sel);}
+  function $all(sel){return Array.from(document.querySelectorAll(sel));}
+  function uid(){return 'item-' + (++itemIdCounter);}
+  function fmtMoney(n){
+    if(isNaN(n)) n = 0;
+    return n.toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2});
+  }
+  function escapeHtml(str){
+    const div = document.createElement('div');
+    div.textContent = str || '';
+    return div.innerHTML;
+  }
+  function todayISO(){
+    return new Date().toISOString().split('T')[0];
+  }
+  function addDays(dateStr, days){
+    const d = new Date(dateStr);
+    d.setDate(d.getDate()+days);
+    return d.toISOString().split('T')[0];
+  }
+  function formatDateDisplay(iso){
+    if(!iso) return '—';
+    const d = new Date(iso + 'T00:00:00');
+    if(isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric'});
+  }
+
+  /* ===================== TOAST ===================== */
+  function toast(msg, type='success'){
+    const wrap = $('#toastWrap');
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    const icon = type==='success'
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="9 12 12 15 16 9"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+    el.innerHTML = icon + '<span>'+escapeHtml(msg)+'</span>';
+    wrap.appendChild(el);
+    setTimeout(()=>{
+      el.classList.add('out');
+      setTimeout(()=>el.remove(), 320);
+    }, 2600);
+  }
+
+  /* ===================== THEME ===================== */
+  function initTheme(){
+    const saved = localStorage.getItem('ledger-theme');
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const theme = saved || (prefersDark ? 'dark' : 'light');
+    setTheme(theme, false);
+  }
+  function setTheme(theme, animate=true){
+    document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
+    localStorage.setItem('ledger-theme', theme);
+    $('#themeIconSun').style.display = theme === 'dark' ? 'none' : 'block';
+    $('#themeIconMoon').style.display = theme === 'dark' ? 'block' : 'none';
+  }
+  $('#themeToggle').addEventListener('click', ()=>{
+    const cur = document.documentElement.getAttribute('data-theme');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    // tiny pulse
+    $('#themeToggle').style.transform = 'scale(0.85)';
+    setTimeout(()=>{ $('#themeToggle').style.transform=''; }, 150);
+  });
+
+  /* ===================== TEMPLATE / ACCENT ===================== */
+  $all('.template-card').forEach(card=>{
+    card.addEventListener('click', ()=>{
+      $all('.template-card').forEach(c=>c.classList.remove('active'));
+      card.classList.add('active');
+      state.accent = card.dataset.accent;
+      applyAccent();
+    });
+  });
+  function applyAccent(){
+    const a = accentMap[state.accent];
+    document.documentElement.style.setProperty('--accent', a.light);
+    document.documentElement.style.setProperty('--accent-strong', a.strong);
+    renderInvoice();
+  }
+
+  /* ===================== STATUS PILLS ===================== */
+  $('#statusPills').addEventListener('click', (e)=>{
+    const btn = e.target.closest('.pill');
+    if(!btn) return;
+    $all('#statusPills .pill').forEach(p=>p.classList.remove('active'));
+    btn.classList.add('active');
+    state.status = btn.dataset.status;
+    renderInvoice();
+  });
+
+  /* discount type pills */
+  $all('[data-disctype]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      $all('[data-disctype]').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      state.discType = btn.dataset.disctype;
+      $('#discountSuffix').textContent = state.discType === 'pct' ? '%' : $('#currency').value;
+      renderInvoice();
+    });
+  });
+
+  /* ===================== TOGGLES ===================== */
+  $all('.switch[data-toggle]').forEach(sw=>{
+    sw.addEventListener('click', ()=>{
+      sw.classList.toggle('on');
+      renderInvoice();
+    });
+  });
+
+  /* ===================== LOGO UPLOAD ===================== */
+  $('#logoInput').addEventListener('change', (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    if(file.size > 2*1024*1024){
+      toast('Logo must be under 2MB', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev)=>{
+      state.logoData = ev.target.result;
+      $('#logoPreview').innerHTML = '<img src="'+state.logoData+'">';
+      renderInvoice();
+      toast('Logo uploaded');
+    };
+    reader.readAsDataURL(file);
+  });
+
+  /* ===================== LINE ITEMS ===================== */
+  function createLineItem(data){
+    const item = Object.assign({
+      id: uid(), desc:'', qty:1, rate:0
+    }, data || {});
+    state.items.push(item);
+    return item;
+  }
+
+  function renderLineItems(){
+    const container = $('#lineItemsContainer');
+    container.innerHTML = '';
+    if(state.items.length === 0){
+      container.innerHTML = '<div class="empty-items">No line items yet — add your first one below.</div>';
+      return;
+    }
+    state.items.forEach((item, idx)=>{
+      const row = document.createElement('div');
+      row.className = 'line-item';
+      row.style.animationDelay = (idx * 0.03) + 's';
+      row.dataset.id = item.id;
+      row.innerHTML = `
+        <input type="text" class="li-desc" placeholder="Service or product name" value="${escapeHtml(item.desc)}">
+        <input type="number" class="li-qty" min="0" step="1" value="${item.qty}">
+        <input type="number" class="li-rate" min="0" step="0.01" value="${item.rate}">
+        <div class="amt">${$('#currency').value}${fmtMoney(item.qty * item.rate)}</div>
+        <button class="remove-line" title="Remove line">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      `;
+      container.appendChild(row);
+
+      row.querySelector('.li-desc').addEventListener('input', (e)=>{
+        item.desc = e.target.value; renderInvoice();
+      });
+      row.querySelector('.li-qty').addEventListener('input', (e)=>{
+        item.qty = parseFloat(e.target.value) || 0;
+        row.querySelector('.amt').textContent = $('#currency').value + fmtMoney(item.qty*item.rate);
+        renderInvoice();
+      });
+      row.querySelector('.li-rate').addEventListener('input', (e)=>{
+        item.rate = parseFloat(e.target.value) || 0;
+        row.querySelector('.amt').textContent = $('#currency').value + fmtMoney(item.qty*item.rate);
+        renderInvoice();
+      });
+      row.querySelector('.remove-line').addEventListener('click', ()=>{
+        if(state.items.length === 1){
+          toast('Keep at least one line item', 'error');
+          return;
+        }
+        row.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
+        row.style.opacity = '0';
+        row.style.transform = 'translateX(-12px)';
+        setTimeout(()=>{
+          state.items = state.items.filter(i=>i.id !== item.id);
+          renderLineItems();
+          renderInvoice();
+        }, 180);
+      });
+    });
+  }
+
+  $('#addLineBtn').addEventListener('click', ()=>{
+    createLineItem({desc:'', qty:1, rate:0});
+    renderLineItems();
+    renderInvoice();
+    // focus the new description input
+    const rows = $all('.line-item');
+    const last = rows[rows.length-1];
+    if(last) last.querySelector('.li-desc').focus();
+  });
+
+  /* ===================== CALCULATIONS ===================== */
+  function calcTotals(){
+    const subtotal = state.items.reduce((sum,i)=> sum + (i.qty * i.rate), 0);
+    const discVal = parseFloat($('#discountInput').value) || 0;
+    let discountAmt = 0;
+    if(state.discType === 'pct'){
+      discountAmt = subtotal * (discVal/100);
+    } else {
+      discountAmt = discVal;
+    }
+    discountAmt = Math.min(discountAmt, subtotal);
+    const afterDiscount = subtotal - discountAmt;
+    const taxRate = parseFloat($('#taxInput').value) || 0;
+    const taxAmt = afterDiscount * (taxRate/100);
+    const total = afterDiscount + taxAmt;
+    return {subtotal, discountAmt, discVal, taxAmt, taxRate, total};
+  }
+
+  /* ===================== RENDER INVOICE PREVIEW ===================== */
+  let lastTotal = null;
+
+  function renderInvoice(){
+    const curr = $('#currency').value;
+
+    // business
+    $('#invBizName').textContent = $('#bizName').value || 'Your Business';
+    $('#invBizDetail').textContent = $('#bizDetail').value;
+    if(state.logoData){
+      $('#invLogoImg').src = state.logoData;
+      $('#invLogoImg').style.display = 'block';
+    } else {
+      $('#invLogoImg').style.display = 'none';
+    }
+
+    // client
+    $('#invClientName').textContent = $('#clientName').value || 'Client name';
+    $('#invClientDetail').textContent = $('#clientDetail').value;
+
+    // meta
+    $('#invNumDisplay').textContent = '#' + ($('#invNumber').value || '—');
+    $('#invIssueDate').textContent = formatDateDisplay($('#issueDate').value);
+    $('#invDueDate').textContent = formatDateDisplay($('#dueDate').value);
+
+    // status badge
+    const statusLabels = {unpaid:'Unpaid', paid:'Paid', draft:'Draft', overdue:'Overdue'};
+    const statusClasses = {unpaid:'status-unpaid', paid:'status-paid', draft:'status-draft', overdue:'status-overdue'};
+    $('#invStatusBadge').innerHTML = `<span class="inv-status ${statusClasses[state.status]}">${statusLabels[state.status]}</span>`;
+    $('#paidStamp').style.display = state.status === 'paid' ? 'flex' : 'none';
+
+    // table
+    const tbody = $('#invTableBody');
+    tbody.innerHTML = '';
+    if(state.items.length === 0){
+      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#9B9486;padding:24px 0;">No items added</td></tr>';
+    } else {
+      state.items.forEach(item=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><div class="item-name">${escapeHtml(item.desc) || '<span style=\"color:#C7C2B2;\">Untitled item</span>'}</div></td>
+          <td class="num">${item.qty}</td>
+          <td class="num">${curr}${fmtMoney(item.rate)}</td>
+          <td class="num">${curr}${fmtMoney(item.qty*item.rate)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // totals
+    const t = calcTotals();
+    let totalsHtml = `
+      <div class="inv-totals-row"><span>Subtotal</span><span class="val">${curr}${fmtMoney(t.subtotal)}</span></div>
+    `;
+    if(t.discountAmt > 0){
+      const discLabel = state.discType === 'pct' ? `Discount (${t.discVal}%)` : 'Discount';
+      totalsHtml += `<div class="inv-totals-row"><span>${discLabel}</span><span class="val">−${curr}${fmtMoney(t.discountAmt)}</span></div>`;
+    }
+    if(t.taxRate > 0){
+      totalsHtml += `<div class="inv-totals-row"><span>Tax (${t.taxRate}%)</span><span class="val">${curr}${fmtMoney(t.taxAmt)}</span></div>`;
+    }
+    totalsHtml += `<div class="inv-totals-row grand"><span>Total due</span><span class="val" id="grandTotalVal">${curr}${fmtMoney(t.total)}</span></div>`;
+    $('#invTotals').innerHTML = totalsHtml;
+
+    // stamp animation on total change
+    if(lastTotal !== null && Math.abs(lastTotal - t.total) > 0.001){
+      const valEl = $('#grandTotalVal');
+      valEl.classList.add('stamp');
+      setTimeout(()=>valEl.classList.remove('stamp'), 300);
+    }
+    lastTotal = t.total;
+
+    // extras (terms/notes)
+    const showTerms = $('[data-toggle="termsToggle"]').classList.contains('on');
+    const showNotes = $('[data-toggle="notesToggle"]').classList.contains('on');
+    const showThanks = $('[data-toggle="thanksToggle"]').classList.contains('on');
+    let extrasHtml = '';
+    if(showTerms && $('#termsText').value.trim()){
+      extrasHtml += `<div class="inv-footer-block"><div class="label">Payment terms</div><div class="text">${escapeHtml($('#termsText').value)}</div></div>`;
+    }
+    if(showNotes && $('#notesText').value.trim()){
+      extrasHtml += `<div class="inv-footer-block"><div class="label">Notes</div><div class="text">${escapeHtml($('#notesText').value)}</div></div>`;
+    }
+    $('#invExtras').innerHTML = extrasHtml;
+    $('#invThanks').style.display = showThanks ? 'block' : 'none';
+  }
+
+  /* ===================== INPUT WIRING (general) ===================== */
+  [
+    'bizName','bizDetail','clientName','clientDetail','invNumber',
+    'issueDate','dueDate','discountInput','taxInput','termsText','notesText'
+  ].forEach(id=>{
+    const el = document.getElementById(id);
+    if(el) el.addEventListener('input', renderInvoice);
+  });
+
+  $('#currency').addEventListener('change', ()=>{
+    if(state.discType === 'flat'){
+      $('#discountSuffix').textContent = $('#currency').value;
+    }
+    renderLineItems();
+    renderInvoice();
+  });
+
+  /* ===================== ZOOM ===================== */
+  function applyZoom(){
+    $('#sheetWrap').style.transform = `scale(${state.zoom/100})`;
+    $('#zoomPct').textContent = state.zoom + '%';
+  }
+  $('#zoomIn').addEventListener('click', ()=>{
+    state.zoom = Math.min(140, state.zoom + 10);
+    applyZoom();
+  });
+  $('#zoomOut').addEventListener('click', ()=>{
+    state.zoom = Math.max(50, state.zoom - 10);
+    applyZoom();
+  });
+
+  /* ===================== RESET MODAL ===================== */
+  $('#resetBtn').addEventListener('click', ()=>{
+    $('#resetModal').classList.add('open');
+  });
+  $('#cancelReset').addEventListener('click', ()=>{
+    $('#resetModal').classList.remove('open');
+  });
+  $('#resetModal').addEventListener('click', (e)=>{
+    if(e.target.id === 'resetModal') $('#resetModal').classList.remove('open');
+  });
+  $('#confirmReset').addEventListener('click', ()=>{
+    $('#resetModal').classList.remove('open');
+    doReset();
+    toast('Started a new invoice');
+  });
+  function doReset(){
+    $('#bizName').value = '';
+    $('#bizDetail').value = '';
+    $('#clientName').value = '';
+    $('#clientDetail').value = '';
+    $('#invNumber').value = 'INV-' + new Date().getFullYear() + '-' + String(Math.floor(Math.random()*9000)+1000);
+    $('#issueDate').value = todayISO();
+    $('#dueDate').value = addDays(todayISO(), 14);
+    $('#discountInput').value = 0;
+    $('#taxInput').value = 0;
+    $('#termsText').value = '';
+    $('#notesText').value = '';
+    state.logoData = null;
+    $('#logoPreview').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+    state.items = [];
+    createLineItem({desc:'', qty:1, rate:0});
+    renderLineItems();
+    renderInvoice();
+  }
+
+  /* ===================== SAVE / LOAD (localStorage) ===================== */
+  function collectData(){
+    return {
+      bizName: $('#bizName').value, bizDetail: $('#bizDetail').value,
+      clientName: $('#clientName').value, clientDetail: $('#clientDetail').value,
+      invNumber: $('#invNumber').value, currency: $('#currency').value,
+      issueDate: $('#issueDate').value, dueDate: $('#dueDate').value,
+      discountInput: $('#discountInput').value, taxInput: $('#taxInput').value,
+      termsText: $('#termsText').value, notesText: $('#notesText').value,
+      logoData: state.logoData, items: state.items,
+      accent: state.accent, status: state.status, discType: state.discType,
+      termsOn: $('[data-toggle="termsToggle"]').classList.contains('on'),
+      notesOn: $('[data-toggle="notesToggle"]').classList.contains('on'),
+      thanksOn: $('[data-toggle="thanksToggle"]').classList.contains('on')
+    };
+  }
+  $('#saveBtn').addEventListener('click', ()=>{
+    try{
+      localStorage.setItem('ledger-draft', JSON.stringify(collectData()));
+      toast('Draft saved to this browser');
+    }catch(err){
+      toast('Could not save draft', 'error');
+    }
+  });
+  function loadDraft(){
+    const raw = localStorage.getItem('ledger-draft');
+    if(!raw) return false;
+    try{
+      const d = JSON.parse(raw);
+      $('#bizName').value = d.bizName||''; $('#bizDetail').value = d.bizDetail||'';
+      $('#clientName').value = d.clientName||''; $('#clientDetail').value = d.clientDetail||'';
+      $('#invNumber').value = d.invNumber||''; $('#currency').value = d.currency||'$';
+      $('#issueDate').value = d.issueDate||todayISO(); $('#dueDate').value = d.dueDate||addDays(todayISO(),14);
+      $('#discountInput').value = d.discountInput||0; $('#taxInput').value = d.taxInput||0;
+      $('#termsText').value = d.termsText||''; $('#notesText').value = d.notesText||'';
+      state.logoData = d.logoData||null;
+      if(state.logoData) $('#logoPreview').innerHTML = '<img src="'+state.logoData+'">';
+      state.items = (d.items && d.items.length) ? d.items : [createLineItem({desc:'',qty:1,rate:0})];
+      state.accent = d.accent || 'emerald';
+      state.status = d.status || 'unpaid';
+      state.discType = d.discType || 'pct';
+
+      $all('.template-card').forEach(c=>c.classList.toggle('active', c.dataset.accent===state.accent));
+      $all('#statusPills .pill').forEach(p=>p.classList.toggle('active', p.dataset.status===state.status));
+      $all('[data-disctype]').forEach(b=>b.classList.toggle('active', b.dataset.disctype===state.discType));
+      $('#discountSuffix').textContent = state.discType==='pct' ? '%' : $('#currency').value;
+
+      $('[data-toggle="termsToggle"]').classList.toggle('on', d.termsOn !== false);
+      $('[data-toggle="notesToggle"]').classList.toggle('on', d.notesOn !== false);
+      $('[data-toggle="thanksToggle"]').classList.toggle('on', d.thanksOn !== false);
+
+      applyAccent();
+      renderLineItems();
+      renderInvoice();
+      return true;
+    }catch(err){
+      return false;
+    }
+  }
+
+  /* ===================== PRINT ===================== */
+  $('#printBtn').addEventListener('click', ()=>{
+    window.print();
+  });
+
+  /* ===================== PDF EXPORT ===================== */
+  $('#downloadBtn').addEventListener('click', async ()=>{
+    const btn = $('#downloadBtn');
+    const sheet = $('#invoiceSheet');
+    const originalContent = btn.innerHTML;
+    btn.innerHTML = 'Generating…';
+    btn.classList.add('exporting');
+    btn.style.pointerEvents = 'none';
+
+    try{
+      // Render sheet to canvas using a simple approach via html2canvas-like manual rendering
+      // Using jsPDF's html() method which handles rendering internally
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({unit:'pt', format:'a4'});
+
+      await new Promise((resolve, reject)=>{
+        pdf.html(sheet, {
+          callback: function(doc){
+            const num = $('#invNumber').value || 'invoice';
+            doc.save(`${num}.pdf`);
+            resolve();
+          },
+          x:20, y:20,
+          width: 555,
+          windowWidth: sheet.scrollWidth,
+          autoPaging: 'text'
+        });
+      });
+
+      toast('PDF downloaded');
+    }catch(err){
+      console.error(err);
+      toast('Could not generate PDF — try Print instead', 'error');
+    }finally{
+      btn.innerHTML = originalContent;
+      btn.classList.remove('exporting');
+      btn.style.pointerEvents = '';
+    }
+  });
+
+  /* ===================== INIT ===================== */
+  function init(){
+    initTheme();
+    applyZoom();
+
+    if(!loadDraft()){
+      $('#issueDate').value = todayISO();
+      $('#dueDate').value = addDays(todayISO(), 14);
+      createLineItem({desc:'Brand identity design', qty:1, rate:1800});
+      createLineItem({desc:'Website development', qty:32, rate:65});
+      createLineItem({desc:'Revision rounds', qty:3, rate:90});
+      renderLineItems();
+      applyAccent();
+      renderInvoice();
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
